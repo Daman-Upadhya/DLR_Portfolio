@@ -136,6 +136,7 @@
   function setText(id, text) { var n = document.getElementById(id); if (n) n.textContent = text; }
 
   var perfDim = 'trade';      /* performance card: 'trade' (default) or 'organisation' */
+  var ppcMode = 'committed';  /* Performance page PPC basis: 'committed' (default) or 'planned' (data.ppc.plannedToggle) */
   (function measureAppbar() {
     var bar = document.querySelector('.appbar');
     if (!bar) return;
@@ -1273,6 +1274,19 @@
       if (b) { Object.assign(S, laSpan(Number(b.getAttribute('data-weeks')))); syncControls(); apply(); }
     });
 
+    /* ---- Performance page PPC basis (data.ppc.plannedToggle): Committed (default) or Planned.
+       Planned feeds the same measures one row per activity at its planned end, successful when it
+       finished in its planned ISO week (calculation.py Planned_PPC) */
+    var FXP = data.ppc && data.ppc.plannedToggle ? Object.assign({}, FX, { commitments: FX.tasks.filter(function (t) { return t.pe; }).map(function (t) {
+      return { g: t.g, cw: t.pw, ce: t.pe, ok: !!t.ae && A.isoWeek(t.ae.slice(0, 10)) === t.pw };
+    }) }) : null;
+    var modeSeg = document.getElementById('ppcMode');
+    modeSeg.hidden = !FXP || !FX.commitments;
+    modeSeg.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-mode]');
+      if (b && b.getAttribute('data-mode') !== ppcMode) { ppcMode = b.getAttribute('data-mode'); apply(); }
+    });
+
     /* ---- page tabs: Performance | Constraints | High-risk (only when the feed flags high-risk activities), each with its own slicers ---- */
     document.getElementById('tabRisk').hidden = !hasRisk;
     var tabs = ['tabPerformance', 'tabLookahead', 'tabConstraints', 'tabRisk'].map(function (id) { return document.getElementById(id); }).filter(function (t) { return !t.hidden; });
@@ -1327,12 +1341,15 @@
       dayRange.set(S.from, S.to);
       writeHash(S, defaultsOf(S.page));
       /* the Constraints and High-risk tab badges and the panel's open-constraint count always follow their own page's filters */
-      var V = A.run(FX, S, data), VC = S.page === 'constraints' ? V : A.run(FX, FS.constraints, data);
+      var planned = !!FXP && ppcMode === 'planned' && S.page === 'performance';
+      modeSeg.querySelectorAll('button').forEach(function (b) { var on = b.getAttribute('data-mode') === ppcMode; b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
+      var V = A.run(planned ? FXP : FX, S, data), VC = S.page === 'constraints' ? V : A.run(FX, FS.constraints, data);
       var VR = !hasRisk ? null : S.page === 'risk' ? V : A.run(FX, FS.risk, data);
-      renderView(V, S, { laSpan: laSpan, opts: opts, catCls: catCls, catFold: catFold, noneLabel: noneLabel, data: data, M: M, consCN: VC.constraints, risk: VR ? VR.risk : null });
+      renderView(V, S, { planned: planned, laSpan: laSpan, opts: opts, catCls: catCls, catFold: catFold, noneLabel: noneLabel, data: data, M: M, consCN: VC.constraints, risk: VR ? VR.risk : null });
       /* project overrides (P<key>/overrides/script.js) redraw their own widgets on this. The first one
          can fire before that script has run, so it also draws once on load */
-      var detail = { V: V, S: S, data: data, page: S.page };
+      /* overrides (the Win tracker) always get the committed view */
+      var detail = { V: planned ? A.run(FX, S, data) : V, S: S, data: data, page: S.page };
       setTimeout(function () { document.dispatchEvent(new CustomEvent('dlr:render', { detail: detail })); }, 0);
     }
     apply();
@@ -1789,6 +1806,7 @@
   function renderView(V, S, ctx) {
     var data = ctx.data, M = ctx.M, win = fmtRange(V.l6w.from, V.l6w.to), rangeText = fmtRange(V.range.from, V.range.to);
     var T = V.totals, A6 = V.activity, TN = V.tones, CN = V.constraints, hasCommitted = V.feeds.committed;
+    var CW = ctx.planned ? 'planned' : 'committed', CP = ctx.planned ? 'Planned PPC' : 'Committed PPC';
     CUR.V = V; CUR.data = data;
 
     /* ---- filter summary ---- */
@@ -1812,7 +1830,7 @@
       : S.page === 'risk'
       ? 'High-risk filters · ' + (V.risk ? plural(V.risk.total, 'open high-risk activity', 'open high-risk activities') + ' planned in ' + rangeText : 'no high-risk activities flagged')
       : 'Performance filters · ' + C.fmtNum(T.tasks) + ' of ' + C.fmtNum(T.allTasks) + ' activities planned to finish in ' + rangeText
-        + (hasCommitted ? ' · ' + C.fmtNum(V.commitmentRows) + ' commitments' : '')) + dims);
+        + (hasCommitted && !ctx.planned ? ' · ' + C.fmtNum(V.commitmentRows) + ' commitments' : '')) + dims);
 
     /* the High-risk tab badge follows the High-risk page's own filters */
     var RB0 = ctx.risk, rbadge = document.getElementById('tabRiskBadge'), rlate = RB0 ? RB0.lateStart + RB0.overdue - RB0.rows.filter(function (r) { return r.lateStart && r.overdue; }).length : 0;
@@ -1826,7 +1844,7 @@
     ppcSpec = {
       labels: weeks.map(function (w) { return weekLabel(w.week); }),
       band: weeks.map(function (w) { return w.inWindow; }),
-      axisTitles: ['Activities', 'Committed PPC'],
+      axisTitles: ['Activities', CP],
       showLabels: true,
       emptyText: hasCommitted ? 'No commitments end in the selected range.' : 'No commitment feed is configured for this project.',
       columns: [
@@ -1837,8 +1855,8 @@
           tips: weeks.map(function (w) { var c = w.committed || {}; return weekLabel(w.week) + ' (' + fmtRange(w.start, w.end) + '): ' + C.fmtNum(c.unsuccessful) + ' unsuccessful of ' + C.fmtNum(c.total) + ' committed'; }),
           picks: weeks.map(function (w) { return w.committed && w.committed.unsuccessful ? lister({ type: 'commits', week: w.week, ok: false }, 'Unsuccessful commitments, ' + weekLabel(w.week), fmtRange(w.start, w.end) + ' · not finished in the committed week') : null; }) }
       ],
-      line: { name: 'Committed PPC', cls: 'ppc', values: weeks.map(function (w) { return w.committed && w.committed.total ? w.committed.pct : null; }),
-              tips: weeks.map(function (w) { var c = w.committed || {}; return 'Committed PPC ' + weekLabel(w.week) + ': ' + C.fmtPct(c.pct) + ' (' + C.fmtNum(c.successful) + ' of ' + C.fmtNum(c.total) + ')'; }),
+      line: { name: CP, cls: 'ppc', values: weeks.map(function (w) { return w.committed && w.committed.total ? w.committed.pct : null; }),
+              tips: weeks.map(function (w) { var c = w.committed || {}; return CP + ' ' + weekLabel(w.week) + ': ' + C.fmtPct(c.pct) + ' (' + C.fmtNum(c.successful) + ' of ' + C.fmtNum(c.total) + ')'; }),
               picks: weeks.map(function (w) { return w.committed && w.committed.total ? lister({ type: 'commits', week: w.week }, 'Commitments, ' + weekLabel(w.week), fmtRange(w.start, w.end) + ' · ' + C.fmtPct(w.committed.pct) + ' successful') : null; }) },
       target: data.ppc.targetPct
     };
@@ -1863,9 +1881,10 @@
       pt.appendChild(tr);
     });
     var lg = document.getElementById('ppcLegend'); lg.innerHTML = '';
-    [['sq kept', 'Successful (finished in the committed week)'], ['sq missed', 'Unsuccessful'], ['', 'Committed PPC'], ['target', 'Target ' + C.fmtPct(data.ppc.targetPct)], ['band', 'Last six weeks']]
+    [['sq kept', 'Successful (finished in the ' + CW + ' week)'], ['sq missed', 'Unsuccessful'], ['', CP], ['target', 'Target ' + C.fmtPct(data.ppc.targetPct)], ['band', 'Last six weeks']]
       .forEach(function (k) { var s = el('span'); s.appendChild(el('span', 'key ' + k[0])); s.appendChild(document.createTextNode(k[1])); lg.appendChild(s); });
-    setText('ppcDesc', 'Activities per committed week, ' + rangeText + ' · ' + (hasCommitted ? C.fmtNum(V.committedAll.successful) + ' successful, ' + C.fmtNum(V.committedAll.unsuccessful) + ' unsuccessful' : 'no commitment feed'));
+    setText('ppcTitle', 'Weekly ' + CW + ' PPC');
+    setText('ppcDesc', 'Activities per ' + CW + ' week, ' + rangeText + ' · ' + (hasCommitted ? C.fmtNum(V.committedAll.successful) + ' successful, ' + C.fmtNum(V.committedAll.unsuccessful) + ' unsuccessful' : 'no commitment feed'));
 
     /* ---- last six weeks tiles (range ∩ window, as CALCULATE(..., IsLastSixWeeks) does) ---- */
     setText('l6wDesc', V.l6w.valid
@@ -1880,7 +1899,7 @@
                           : (hasCommitted ? 'No complete committed week in the range' : 'No commitment feed is configured'),
                  pick: has ? lister({ type: 'commits', week: LW.week }, 'Commitments, last committed week', weekLabel(LW.week) + ', ' + fmtRange(LW.start, LW.end)) : null };
       })(),
-      { label: '6-week rolling PPC', value: C.fmtPct(V.running), tone: TN.ppcRunning, sub: 'Mean of the weekly committed PPCs in the window',
+      { label: '6-week rolling PPC', value: C.fmtPct(V.running), tone: TN.ppcRunning, sub: 'Mean of the weekly ' + CW + ' PPCs in the window',
         pick: V.running !== null ? lister({ type: 'commits', l6w: true }, 'Commitments in the last six weeks', win) : null },
       { label: 'Avg. planned duration', value: fmtDays(A6.avgPlannedDuration), tone: TN.plannedDuration, sub: 'Planned working days per activity',
         pick: A6.tasksInWindow ? lister({ type: 'tasks', set: 'l6w', pred: 'duration' }, 'Activities planned to finish in the window', win) : null },
@@ -1900,7 +1919,7 @@
         var b = document.getElementById(id), on = b.getAttribute('data-dim') === perfDim;
         b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
       });
-      setText('tradeTitle', Noun + ' performance, last committed week');
+      setText('tradeTitle', Noun + ' performance, last ' + CW + ' week');
       var stats = document.getElementById('tradeStats'), tiers = document.getElementById('tradeTiers'), tierLg = document.getElementById('tradeTierLegend');
       var bars = document.getElementById('tradeBars'), rest = document.getElementById('tradeRest');
       [stats, tiers, tierLg, bars, rest].forEach(function (n) { n.innerHTML = ''; });
@@ -1916,7 +1935,7 @@
       var ov = TP.overall, pov = TP.previousOverall;
       var ppcTol = (data.tolerance && data.tolerance.ppc) || {};
       var goodBand = (ppcTol.good || [null, 80])[1], watchBand = (ppcTol.watch || [null, 65])[1];
-      setText('tradeDesc', weekLabel(TP.week) + ', ' + fmtRange(TP.start, TP.end) + ' · ' + plural(TP.groups, noun) + ', ' + C.fmtNum(ov.total) + ' commitments');
+      setText('tradeDesc', weekLabel(TP.week) + ', ' + fmtRange(TP.start, TP.end) + ' · ' + plural(TP.groups, noun) + ', ' + C.fmtNum(ov.total) + (ctx.planned ? ' activities' : ' commitments'));
       var below = TP.rows.filter(function (r) { return r.tone === 'bad' || r.tone === 'warn'; });
       var missedBelow = below.reduce(function (x, r) { return x + r.unsuccessful; }, 0);
       var dOv = pov.total && ov.pct !== null && pov.pct !== null ? Math.round((ov.pct - pov.pct) * 10) / 10 : null;
@@ -1927,11 +1946,11 @@
       ensureListBtn('tradeDesc', lister({ type: 'commits', week: TP.week }, 'Commitments, ' + wk, wkSub));
       var ovTone = ov.pct === null ? 'inert' : (ov.pct >= goodBand ? 'good' : (ov.pct >= watchBand ? 'warn' : 'bad'));
       [
-        { v: C.fmtPct(ov.pct), l: 'Committed PPC', cls: 'tone-text-' + ovTone, pick: lister({ type: 'commits', week: TP.week }, 'Commitments, ' + wk, wkSub),
+        { v: C.fmtPct(ov.pct), l: CP, cls: 'tone-text-' + ovTone, pick: lister({ type: 'commits', week: TP.week }, 'Commitments, ' + wk, wkSub),
           s: C.fmtNum(ov.successful) + ' of ' + C.fmtNum(ov.total) + ' successful' + (dOv === null ? '' : ' · ' + (dOv >= 0 ? '▲ ' : '▼ ') + fmtPts(dOv) + ' on ' + weekLabel(TP.previousWeek)) },
         { v: C.fmtNum(below.length) + ' / ' + C.fmtNum(TP.groups), l: Noun + 's below ' + C.fmtPct(goodBand), cls: 'tone-text-' + (below.length ? 'warn' : 'good'),
           pick: grp(labelsOf(below), null, 'Commitments of ' + noun + 's below ' + C.fmtPct(goodBand)),
-          s: C.fmtPct(TP.groups ? 100 * below.length / TP.groups : null) + ' of ' + noun + 's with commitments' },
+          s: C.fmtPct(TP.groups ? 100 * below.length / TP.groups : null) + ' of ' + noun + 's with ' + (ctx.planned ? 'planned activities' : 'commitments') },
         { v: C.fmtNum(TP.critical), l: 'Critical, under ' + C.fmtPct(watchBand), cls: 'tone-text-' + (TP.critical ? 'bad' : 'good'),
           pick: grp(labelsOf(critical), null, 'Commitments of ' + noun + 's in the critical band'),
           s: TP.critical ? plural(TP.critical, noun) + ' successful on less than ' + C.fmtPct(watchBand) : 'no ' + noun + ' in the critical band' },

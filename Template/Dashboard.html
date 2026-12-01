@@ -663,13 +663,17 @@ footer code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 
   <div class="page-panel" id="pagePerformance" role="tabpanel" aria-labelledby="tabPerformance">
   <section data-needs-data>
-    <div class="section-title"><h2>Last six weeks</h2><span class="desc" id="l6wDesc"></span></div>
+    <div class="section-title"><h2>Last six weeks</h2><span class="desc" id="l6wDesc"></span>
+      <div class="segmented la-seg" id="ppcMode" role="tablist" aria-label="PPC basis" hidden>
+        <button type="button" role="tab" data-mode="committed" aria-selected="true">Committed PPC</button>
+        <button type="button" role="tab" data-mode="planned" aria-selected="false">Planned PPC</button>
+      </div></div>
     <div class="grid grid-kpi" id="kpis"></div>
   </section>
 
   <section data-needs-data>
     <div class="card">
-      <div class="card-head"><h2>Weekly committed PPC</h2><span class="desc" id="ppcDesc"></span></div>
+      <div class="card-head"><h2 id="ppcTitle">Weekly committed PPC</h2><span class="desc" id="ppcDesc"></span></div>
       <svg class="chart" id="ppcChart" role="img" aria-label="Successful and unsuccessful activities per committed week, with committed PPC"></svg>
       <div class="legend" id="ppcLegend"></div>
       <details class="table-view">
