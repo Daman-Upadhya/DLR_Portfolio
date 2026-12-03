@@ -6,6 +6,9 @@
   "display": {
     "ppc": {
       "plannedToggle": true
+    },
+    "highRisk": {
+      "defaultWeeks": 1
     }
   }
 }
