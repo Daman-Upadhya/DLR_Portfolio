@@ -415,13 +415,16 @@
      today instead: its effective start is today and its end is at least today.
      Organisation / trade / location come from the activity; F.rtype keeps activities with at
      least one chosen type and shows only those types. An activity with several types counts once
-     in every total and once under each of its types. Returns null when nothing is flagged. */
+     in every total and once under each of its types. "Starting" (soon) = not started, planned start
+     from max(range start, today) to the range end (no range end: the next 7 days).
+     Returns null when nothing is flagged. */
   function riskView(facts, tasksA, F, data, today) {
     if (!facts.tasks.some(function (t) { return t.hr; })) return null;
     var UN = get(data, 'unassignedLabel', 'Unassigned');
     var G = get(data, 'status.groups', {}) || {};
     var done = G.complete || ['Complete', 'Quality checked'], prog = G.inProgress || ['Started'], ready = G.ready || ['Ready', 'Forced Ready'];
-    var from = F.from || null, to = F.to || null, soonTo = addDays(today, 6);
+    var from = F.from || null, to = F.to || null;
+    var soonFrom = from && from > today ? from : today, soonTo = to || addDays(today, 6);
     var rows = [];
     tasksA.forEach(function (t) {
       if (!t.hr || done.indexOf(t.st) >= 0) return;
@@ -435,7 +438,7 @@
       rows.push({ t: t, types: types, es: es, ee: ee, moved: moved, started: started,
                   state: started ? 'started' : (ready.indexOf(t.st) >= 0 ? 'ready' : 'notReady'),
                   lateStart: !started && ps < today, overdue: pe < today,
-                  soon: !started && es >= today && es <= soonTo });
+                  soon: !started && es >= soonFrom && es <= soonTo });
     });
     function n(pred) { return rows.filter(pred).length; }
 
@@ -476,7 +479,7 @@
     return {
       rows: rows, total: rows.length, started: n(function (r) { return r.started; }), moved: n(function (r) { return r.moved; }),
       lateStart: n(function (r) { return r.lateStart; }), overdue: n(function (r) { return r.overdue; }),
-      soon: n(function (r) { return r.soon; }), multi: n(function (r) { return r.types.length > 1; }),
+      soon: n(function (r) { return r.soon; }), soonFrom: soonFrom, soonTo: soonTo, multi: n(function (r) { return r.types.length > 1; }),
       trades: byTrade.length, byType: byType, byTrade: byTrade, maxCell: maxCell, weeks: weeks,
       flagged: facts.tasks.filter(function (t) { return t.hr; }).length
     };
