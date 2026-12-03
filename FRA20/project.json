@@ -8,7 +8,8 @@
       "plannedToggle": true
     },
     "highRisk": {
-      "defaultWeeks": 1
+      "defaultWeeks": 1,
+      "noPastDates": true
     }
   }
 }

@@ -565,6 +565,9 @@
     var thisM = monthSpan(tm), lastM = monthSpan(shiftMonth(tm, -1));
     return [
       { key: 'tw', label: 'This week', from: mon, to: A.addDays(mon, 6) },
+      /* forward presets: shown only where the calendar has no past (setMin) */
+      { key: 'n2', label: 'Next 2 weeks', from: mon, to: A.addDays(mon, 13), future: true },
+      { key: 'n4', label: 'Next 4 weeks', from: mon, to: A.addDays(mon, 27), future: true },
       { key: 'lw', label: 'Last week', from: A.addDays(mon, -7), to: A.addDays(mon, -1) },
       { key: 'l4', label: 'Last 4 weeks', from: A.addDays(mon, -28), to: A.addDays(mon, -1) },
       { key: 'l6', label: 'Last 6 weeks', from: FX.window.from, to: FX.window.to },
@@ -577,6 +580,9 @@
   function dateRangePicker(host, cfg) {
     host.innerHTML = '';
     var ext = cfg.extent, cur = { from: cfg.from, to: cfg.to }, pend = { a: null, b: null }, hover = null, view = null, focusD = null;
+    /* minD (setMin): days before it cannot be picked, e.g. the High-risk page's past */
+    var minD = null;
+    function lo() { return minD && minD > ext.from ? minD : ext.from; }
     var btn = el('button', 'dr-btn'); btn.type = 'button';
     btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false');
     btn.innerHTML = '<svg class="dr-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.8v2.4M10.5 1.8v2.4"/></svg>';
@@ -646,7 +652,7 @@
     }
     function build() {
       months.innerHTML = '';
-      var minV = monthOf(ext.from), maxV = monthOf(ext.to);
+      var minV = monthOf(lo()), maxV = monthOf(ext.to);
       [view, shiftMonth(view, 1)].forEach(function (v, k) {
         var box = el('div', 'dr-month'), head = el('div', 'dr-mhead');
         function nav(dir, cls) {
@@ -666,12 +672,12 @@
         DOW.forEach(function (d) { grid.appendChild(el('span', 'dr-dow', d)); });
         var start = A.mondayOf(ymd(v.y, v.m, 1));
         for (var i = 0; i < 42; i++) {
-          var d = A.addDays(start, i), inMonth = +d.slice(5, 7) - 1 === v.m, off = d < ext.from || d > ext.to;
+          var d = A.addDays(start, i), inMonth = +d.slice(5, 7) - 1 === v.m, off = d < lo() || d > ext.to;
           var c = el('button', 'dr-day' + (inMonth ? '' : ' out') + (off ? ' off' : '') + (d === cfg.today ? ' today' : ''));
           c.type = 'button';
           c.setAttribute('data-date', d);
           if (off) c.setAttribute('aria-disabled', 'true');
-          c.setAttribute('aria-label', C.fmtDate(d) + (off ? ', outside the data' : ''));
+          c.setAttribute('aria-label', C.fmtDate(d) + (off ? ', not selectable' : ''));
           c.appendChild(el('span', 'dr-n', String(+d.slice(8))));
           grid.appendChild(c);
         }
@@ -681,7 +687,7 @@
       paint();
     }
     function pick(d) {
-      if (d < ext.from || d > ext.to) return;
+      if (d < lo() || d > ext.to) return;
       var w = A.mondayOf(d);
       if (!pend.a || pend.b) { pend.a = w; pend.b = null; }
       else if (w < pend.a) { pend.b = A.addDays(pend.a, 6); pend.a = w; }
@@ -730,7 +736,7 @@
       if (openPop && openPop.btn === btn) { closePop(); return; }
       closePop();
       pend = { a: cur.from ? A.mondayOf(cur.from) : null, b: cur.to || null }; hover = null;
-      var endV = monthOf(cur.to || cfg.today), minV = monthOf(ext.from);
+      var endV = monthOf(cur.to || cfg.today), minV = monthOf(lo());
       view = shiftMonth(endV, -1);
       if (monthKey(view) < monthKey(minV)) view = minV;
       focusD = cur.to || cfg.today;
@@ -741,7 +747,12 @@
       var f = months.querySelector('.dr-day[tabindex="0"]') || applyB; f.focus({ preventScroll: true });
     });
     label();
-    return { set: function (a, b) { cur = { from: a, to: b }; label(); } };
+    return { set: function (a, b) { cur = { from: a, to: b }; label(); },
+             /* null lifts the limit; presets that start before the limit's week are hidden */
+             setMin: function (d) {
+               minD = d || null;
+               presetBtns.forEach(function (b, i) { var p = cfg.presets[i]; b.hidden = minD ? p.from < A.mondayOf(minD) : !!p.future; });
+             } };
   }
 
   /* ---------- PPC review export ----------
@@ -1290,8 +1301,13 @@
     /* ---- page tabs: Performance | Constraints | High-risk (only when the feed flags high-risk activities), each with its own slicers ---- */
     document.getElementById('tabRisk').hidden = !hasRisk;
     var tabs = ['tabPerformance', 'tabLookahead', 'tabConstraints', 'tabRisk'].map(function (id) { return document.getElementById(id); }).filter(function (t) { return !t.hidden; });
+    /* data.highRisk.noPastDates: the High-risk calendar starts at this week (days before today cannot be picked) */
+    var riskNoPast = !!(data.highRisk && data.highRisk.noPastDates);
     function showPage(page, focus) {
       S = FS[page];
+      var noPast = riskNoPast && page === 'risk';
+      dayRange.setMin(noPast ? FX.today : null);
+      if (noPast && S.from && S.from < riskMon) { S.from = riskMon; if (!S.to || S.to < riskMon) S.to = A.addDays(riskMon, 6); dayRange.set(S.from, S.to); }
       /* each page shows its own slicers */
       document.querySelectorAll('#filters [data-for]').forEach(function (n) { n.hidden = n.getAttribute('data-for').split(' ').indexOf(page) < 0; });
       /* the export is the PPC review, so it lives on the Performance page only */
