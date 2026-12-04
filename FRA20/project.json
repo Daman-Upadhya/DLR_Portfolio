@@ -10,6 +10,7 @@
     "highRisk": {
       "defaultWeeks": 1,
       "noPastDates": true
-    }
+    },
+    "hideOwner": true
   }
 }

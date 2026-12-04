@@ -136,6 +136,7 @@
   function setText(id, text) { var n = document.getElementById(id); if (n) n.textContent = text; }
 
   var perfDim = 'trade';      /* performance card: 'trade' (default) or 'organisation' */
+  var hideOwner = false;      /* data.hideOwner: no constraint owner anywhere on the page */
   var ppcMode = 'committed';  /* Performance page PPC basis: 'committed' (default) or 'planned' (data.ppc.plannedToggle) */
   (function measureAppbar() {
     var bar = document.querySelector('.appbar');
@@ -413,7 +414,7 @@
                  ['Overdue days', 'overdueDays'], ['Lag days', 'lagDays'], ['Linked activities', function (r) { return r.activities.join('; '); }]]
   };
   function rowText(r) {
-    return [r.name, r.id, r.title, r.trade, r.organisation, r.location, r.status, r.category, r.authorOrganisation, r.ownerOrganisation, r.owner, (r.activities || []).join(' '), (r.categories || []).join(' '), (r.riskTypes || []).join(' ')]
+    return [r.name, r.id, r.title, r.trade, r.organisation, r.location, r.status, r.category, r.authorOrganisation, r.ownerOrganisation, hideOwner ? null : r.owner, (r.activities || []).join(' '), (r.categories || []).join(' '), (r.riskTypes || []).join(' ')]
       .filter(Boolean).join(' ').toLowerCase();
   }
   function drawerRows() {
@@ -1218,6 +1219,15 @@
 
     /* ---- slicers ---- */
     var FX = M.facts, opts = A.options(FX, data), ext = A.extent(FX);
+    /* data.hideOwner: drop the constraint owner filter, the By responsible owner card and the
+       Owner column of the constraint lists and their CSV */
+    if (data.hideOwner) {
+      hideOwner = true; opts.cown = [];
+      var fOwn = document.getElementById('fCOwn'); fOwn.removeAttribute('data-for'); fOwn.hidden = true;
+      document.getElementById('consOwner').closest('.card').hidden = true;
+      COLS.constraints = COLS.constraints.filter(function (c) { return c.h !== 'Owner'; });
+      CSV.constraint = CSV.constraint.filter(function (c) { return c[0] !== 'Owner'; });
+    }
     var defaults = { from: FX.trend.from, to: FX.trend.to, org: null, trade: null, loc: null, cat: null, ctrade: null, cown: null, rtype: null, page: 'performance' };
     /* the High-risk page looks ahead: from this week's Monday, data.highRisk.defaultWeeks whole weeks */
     var hasRisk = FX.tasks.some(function (t) { return t.hr; });
@@ -1588,7 +1598,7 @@
       tr.appendChild(textCell(r.t.tr || UN));
       tr.appendChild(carriedCell(r.es, r.t.ps, r.lateStart, 'start'));
       var cc = el('td'), list = el('div', 'cons-list');
-      r.open.slice(0, 3).forEach(function (c) { var sp = el('span', c.tg && c.tg < V.today ? 'tone-text-bad' : null, c.t || '(untitled)'); sp.title = (c.c ? c.c + ' · ' : '') + (c.ow || '') + (c.tg ? ' · target ' + C.fmtDate(c.tg, true) : ''); list.appendChild(sp); });
+      r.open.slice(0, 3).forEach(function (c) { var sp = el('span', c.tg && c.tg < V.today ? 'tone-text-bad' : null, c.t || '(untitled)'); sp.title = (c.c ? c.c + ' · ' : '') + (hideOwner ? '' : c.ow || '') + (c.tg ? ' · target ' + C.fmtDate(c.tg, true) : ''); list.appendChild(sp); });
       if (r.open.length > 3) list.appendChild(el('span', 'cell-note', '+ ' + (r.open.length - 3) + ' more'));
       cc.appendChild(list); tr.appendChild(cc);
       var nt = dateCell(r.nextTarget); if (r.overdue.length) nt.appendChild(el('div', 'cell-note tone-text-bad', r.overdue.length + ' overdue')); tr.appendChild(nt);

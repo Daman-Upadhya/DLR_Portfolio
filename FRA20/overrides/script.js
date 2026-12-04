@@ -1,5 +1,5 @@
 /* FRA20 only. With Outcome and By priority hidden (style.css), By category would sit alone in
-   its row: move it in front of the ageing / owner / trade cards, which style.css makes a 2 x 2 grid.
+   its row: move it in front of the ageing / trade cards (owner is hidden), three in a row.
    Only the card moves; app.js finds its chart by id, so it keeps drawing as before. */
 (function () {
   'use strict';
